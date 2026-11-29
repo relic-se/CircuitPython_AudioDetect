@@ -4,9 +4,11 @@
 
 """Tests that run on a computer with numpy. Run with `pytest` from the root of the repository."""
 
+import array
 import math
 import os
 import sys
+import types
 import wave
 
 import numpy as np
@@ -15,6 +17,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from relic_audiodetect import MovingMedian
+from relic_audiodetect import note as note_module
 from relic_audiodetect.envelope import Envelope, EnvelopeState
 from relic_audiodetect.frequency import (
     Frequency,
@@ -219,6 +222,38 @@ def test_envelope_states():
     assert not envelope.active
 
 
+def test_envelope_reader():
+    class Reader:
+        rms = 0.0
+
+    reader = Reader()
+    envelope = Envelope(sensitivity=0.9, reader=reader)
+    assert envelope.update() is EnvelopeState.RELEASE
+    reader.rms = 0.5
+    assert envelope.update() is EnvelopeState.ATTACK
+    assert envelope.update() is None
+    reader.rms = 0.0
+    assert envelope.update() is EnvelopeState.RELEASE
+
+
+def test_envelope_float_level():
+    envelope = Envelope(sensitivity=0.9)
+    assert envelope.update(0.5) is EnvelopeState.ATTACK
+    assert envelope.level == 1.0
+    assert envelope.update(0.05) is EnvelopeState.SUSTAIN
+    assert envelope.update(0.0) is EnvelopeState.RELEASE
+
+
+def test_envelope_rejects_int():
+    with pytest.raises(ValueError):
+        Envelope().update(1)
+
+
+def test_envelope_without_source():
+    with pytest.raises(ValueError):
+        Envelope().update()
+
+
 def test_envelope_ignores_offset():
     envelope = Envelope(sensitivity=0.9)
     envelope.update(np.full(CHUNK_SIZE, 0.5, dtype=np.float32))
@@ -250,6 +285,49 @@ def test_note_of_tone():
     assert note.notenum == 69
     assert note.notename == "A4"
     assert abs(note.frequency - 440) < BIN_WIDTH / 2
+
+
+class FakeTap:
+    def __init__(self):
+        self.queue = []
+        self.rms = 0.0
+
+    def feed(self, data):
+        self.queue.extend(int(v * 2**15) for v in data)
+        self.rms = float(np.std(data))
+
+    @property
+    def available(self):
+        return len(self.queue)
+
+    def readinto(self, buffer):
+        buffer[:] = array.array("h", self.queue[: len(buffer)])
+        del self.queue[: len(buffer)]
+
+    def clear(self):
+        self.queue.clear()
+
+
+def test_note_of_tap(monkeypatch):
+    tap = FakeTap()
+    monkeypatch.setattr(note_module, "audiotap", types.SimpleNamespace(LevelReader=lambda t: t))
+
+    note = Note(CHUNK_SIZE, SAMPLE_RATE, tap=tap)
+    note.sensitivity = 0.9
+    assert note.update() is EnvelopeState.RELEASE
+    for _ in range(5):
+        tap.feed(tone(440))
+        note.update()
+    assert note.active
+    assert note.notenum == 69
+    tap.feed(np.zeros(CHUNK_SIZE))
+    assert note.update() is EnvelopeState.RELEASE
+    assert tap.available == 0
+
+
+def test_note_without_source():
+    with pytest.raises(ValueError):
+        Note(CHUNK_SIZE, SAMPLE_RATE).update()
 
 
 def test_note_cents():

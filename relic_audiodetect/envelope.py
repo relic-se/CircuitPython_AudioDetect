@@ -42,6 +42,9 @@ class Envelope:
         Defaults to 0.9.
     :param float release: A sound ends when the level falls to or below this value. Defaults to
         0.1.
+    :param reader: An :class:`audiotap.LevelReader` (or any object with an ``rms`` property from
+        0.0 to 1.0) which provides the level when :meth:`update` is called without data. Reading
+        ``rms`` starts a new measurement, so the level is that since the last update.
     """
 
     def __init__(
@@ -50,7 +53,9 @@ class Envelope:
         attack: float = 1,
         sustain: float = 0.9,
         release: float = 0.1,
+        reader=None,
     ):
+        self._reader = reader
         self._sensitivity = min(max(sensitivity, 0.0), 1.0)
         self._attack = min(max(attack, 0.0001), 1.0)
         self._sustain = min(max(sustain, 0.0001), 1.0)
@@ -88,21 +93,36 @@ class Envelope:
         """The current state of the envelope, or ``None`` before any sound has been detected."""
         return self._state
 
-    def update(self, data: list | tuple | array.array | np.ndarray) -> EnvelopeState | None:
-        """Process a block of audio samples and update the envelope.
+    def update(
+        self, data: float | list | tuple | array.array | np.ndarray | None = None
+    ) -> EnvelopeState | None:
+        """Process a block of audio samples, or a level, and update the envelope.
 
-        :param data: Signed 16-bit audio samples, or a float :class:`ulab.numpy.ndarray` with
-            values from -1.0 to 1.0.
+        :param data: Signed 16-bit audio samples, a float :class:`ulab.numpy.ndarray` with values
+            from -1.0 to 1.0, or an RMS level as a float from 0.0 to 1.0. If ``None``, the level
+            is read from ``reader``, which then must have been given.
         :return: The new state if it changed during this update, otherwise ``None``.
+        :raises ValueError: If ``data`` is an ``int``, or is ``None`` and there is no ``reader``.
         """
-        # Convert to float
-        data = _prepare_data(data)
+        if isinstance(data, int):
+            raise ValueError("Level must be a float, not an int")
+        elif isinstance(data, float):
+            # Plain RMS level from 0.0 to 1.0
+            self._level = min(max(float(data), 0.0), 1.0)
+        elif data is None:
+            # Read the RMS since the last read from the audiotap.LevelReader
+            if self._reader is None:
+                raise ValueError("Audio data or a reader is required")
+            self._level = float(self._reader.rms)
+        else:
+            # Convert to float
+            data = _prepare_data(data)
 
-        # Decouple signal (re-center around mean)
-        data = decouple_signal(data)
+            # Decouple signal (re-center around mean)
+            data = decouple_signal(data)
 
-        # Update level
-        self._level = normalized_rms(data)
+            # Update level
+            self._level = normalized_rms(data)
 
         # Handle state machine
         level = self.level  # Calculate level using sensitivity (in getter)

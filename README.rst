@@ -36,6 +36,10 @@ The library is made up of three parts which can be used on their own or together
 Audio can be given as signed or unsigned 16-bit samples, such as the ``array.array`` filled by
 ``audiobusio.PDMIn.record``, or as a float ``ulab.numpy.ndarray`` with values from -1.0 to 1.0.
 
+Instead of audio, ``Envelope`` also accepts a level from 0.0 to 1.0, or an
+`audiotap.LevelReader <https://docs.circuitpython.org/en/latest/shared-bindings/audiotap/index.html>`_
+to read it from. ``Note`` can likewise read both the level and the audio from an ``audiotap.Tap``.
+
 
 Dependencies
 =============
@@ -44,6 +48,7 @@ This driver depends on:
 * `Adafruit CircuitPython <https://github.com/adafruit/circuitpython>`_ built with
   `ulab <https://docs.circuitpython.org/en/latest/shared-bindings/ulab/index.html>`_
 * ``synthio`` is used when it is available, but is not required.
+* ``audiotap`` is used when a ``Tap`` is given to ``Note``, but is not required.
 
 On CPython, `numpy <https://numpy.org/>`_ is used in place of ``ulab``.
 
