@@ -10,6 +10,11 @@ from relic_audiodetect.envelope import Envelope, EnvelopeState
 from relic_audiodetect.frequency import Frequency
 
 try:
+    import audiotap
+except ImportError:
+    audiotap = None
+
+try:
     from synthio import midi_to_hz
 except ImportError:
 
@@ -28,7 +33,16 @@ class Note:
         sample_rate: int,
         median_count: int = 5,
         attack_updates: int = 1,  # updates between the start of a note and the report of its attack
+        tap=None,  # optional audiotap.Tap to read audio and levels from in update()
     ):
+        self._tap = tap
+        if tap is not None:
+            # Levels are measured on all audio that passes through the tap
+            self._reader = audiotap.LevelReader(tap)
+            self._buffer = array.array("h", [0] * data_size)
+        else:
+            self._reader = self._buffer = None
+
         self._envelope = Envelope()
         self._frequency = Frequency(data_size, sample_rate)
         # The median of the last frequencies. Unlike an average, it is not moved by a single
@@ -102,14 +116,35 @@ class Note:
         self._cents = 1200.0 * math.log(self._frequency_value.value / midi_to_hz(notenum), 2)
         return self._cents
 
-    def update(self, data: list | tuple | array.array | np.ndarray) -> EnvelopeState | None:
+    def _read_tap(self) -> array.array | None:
+        # Samples of the tap which have not been read yet, if there are enough of them
+        if self._tap.available < len(self._buffer):
+            return None
+        self._tap.readinto(self._buffer)
+        return self._buffer
+
+    def _update_envelope(self, data) -> tuple[EnvelopeState | None, np.ndarray | None]:
+        if data is not None:
+            # Convert to float
+            data = _prepare_data(data)
+            return self._envelope.update(data), data
+        if self._tap is None:
+            raise ValueError("Audio data or a tap is required")
+        # The level is measured by the tap. The samples are only read if they are needed.
+        return self._envelope.update(self._reader.rms), None
+
+    def _discard_tap_audio(self, state: EnvelopeState | None) -> None:
+        # Discard audio from before a note, or the part of it in which the note starts
+        if self._tap is not None and (not self._envelope.active or state == EnvelopeState.ATTACK):
+            self._tap.clear()
+
+    def update(
+        self, data: list | tuple | array.array | np.ndarray | None = None
+    ) -> EnvelopeState | None:
         self._notenum = self._notename = self._cents = None  # Go ahead and dump our cached values
 
-        # Convert to float
-        data = _prepare_data(data)
-
-        # Update envelope
-        state = self._envelope.update(data)
+        state, data = self._update_envelope(data)
+        self._discard_tap_audio(state)
 
         if state == EnvelopeState.ATTACK:
             # The frequency of a note is not taken from the samples in which it starts. The note
@@ -127,6 +162,13 @@ class Note:
             if self._attack_wait > 1:
                 self._attack_wait -= 1
                 return None
+
+            if data is None:
+                data = self._read_tap()
+                if data is None:
+                    # Not enough audio yet
+                    return None if self._attack_wait else state
+                data = _prepare_data(data)
 
             # Detect frequencies
             self._frequency.process(data)
