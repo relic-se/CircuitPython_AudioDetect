@@ -28,11 +28,11 @@ Turn on an LED while a sound is heard by a PDM microphone, using
     :caption: examples/audiodetect_envelope.py
     :linenos:
 
-Frequency plotter
------------------
+Frequency detection
+-------------------
 
-Continuously print the frequencies heard by a PDM microphone in a format which can be plotted by
-the Mu editor, using :class:`relic_audiodetect.frequency.Frequency`.
+Continuously print the lowest and most prominent frequencies heard by a PDM microphone, using
+:class:`relic_audiodetect.frequency.Frequency`.
 
 .. literalinclude:: ../examples/audiodetect_frequency.py
     :caption: examples/audiodetect_frequency.py

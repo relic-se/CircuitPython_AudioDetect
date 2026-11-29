@@ -2,8 +2,7 @@
 #
 # SPDX-License-Identifier: Unlicense
 
-"""Continuously print the lowest and most prominent frequencies heard by the microphone. The output
-can be plotted with the Mu editor's plotter.
+"""Continuously print the lowest and most prominent frequencies heard by the microphone.
 
 Written for boards with a built-in PDM microphone, such as the Circuit Playground Bluefruit.
 """
