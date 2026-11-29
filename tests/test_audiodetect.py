@@ -244,6 +244,11 @@ def test_envelope_float_level():
     assert envelope.update(0.0) is EnvelopeState.RELEASE
 
 
+def test_envelope_rejects_int():
+    with pytest.raises(ValueError):
+        Envelope().update(1)
+
+
 def test_envelope_without_source():
     with pytest.raises(ValueError):
         Envelope().update()

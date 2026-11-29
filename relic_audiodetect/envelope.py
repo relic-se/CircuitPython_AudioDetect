@@ -102,9 +102,11 @@ class Envelope:
             from -1.0 to 1.0, or an RMS level as a float from 0.0 to 1.0. If ``None``, the level
             is read from ``reader``, which then must have been given.
         :return: The new state if it changed during this update, otherwise ``None``.
-        :raises ValueError: If ``data`` is ``None`` and there is no ``reader``.
+        :raises ValueError: If ``data`` is an ``int``, or is ``None`` and there is no ``reader``.
         """
-        if isinstance(data, (int, float)):
+        if isinstance(data, int):
+            raise ValueError("Level must be a float, not an int")
+        elif isinstance(data, float):
             # Plain RMS level from 0.0 to 1.0
             self._level = min(max(float(data), 0.0), 1.0)
         elif data is None:
